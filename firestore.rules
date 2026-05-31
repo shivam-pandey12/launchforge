@@ -1,0 +1,2267 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSignedInAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ["owner", "admin"];
+    }
+
+    function isAdmin() {
+      return isSignedInAdmin();
+    }
+
+    function isWorkspaceMember(workspaceId) {
+      return request.auth != null
+        && workspaceId is string
+        && workspaceId.size() > 0
+        && exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)).data.status == "active";
+    }
+
+    function workspaceRole(workspaceId) {
+      return get(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)).data.role;
+    }
+
+    function workspaceRoleIn(workspaceId, roles) {
+      return isWorkspaceMember(workspaceId)
+        && workspaceRole(workspaceId) in roles;
+    }
+
+    function canManageWorkspace(workspaceId) {
+      return workspaceRoleIn(workspaceId, ["owner", "admin"]) || isSignedInAdmin();
+    }
+
+    function projectOwnerId(projectId) {
+      return get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId;
+    }
+
+    function projectWorkspaceId(projectId) {
+      return get(/databases/$(database)/documents/projects/$(projectId)).data.workspaceId;
+    }
+
+    function canViewProjectData(data) {
+      return request.auth != null
+        && (
+          data.ownerId == request.auth.uid
+          || workspaceRoleIn(data.workspaceId, ["owner", "admin", "editor", "viewer", "reviewer"])
+          || isSignedInAdmin()
+        );
+    }
+
+    function canEditProjectData(data) {
+      return request.auth != null
+        && (
+          data.ownerId == request.auth.uid
+          || workspaceRoleIn(data.workspaceId, ["owner", "admin", "editor"])
+          || isSignedInAdmin()
+        );
+    }
+
+    function canViewProject(projectId) {
+      return request.auth != null
+        && (
+          projectOwnerId(projectId) == request.auth.uid
+          || workspaceRoleIn(projectWorkspaceId(projectId), ["owner", "admin", "editor", "viewer", "reviewer"])
+          || isSignedInAdmin()
+        );
+    }
+
+    function canEditProject(projectId) {
+      return request.auth != null
+        && (
+          projectOwnerId(projectId) == request.auth.uid
+          || workspaceRoleIn(projectWorkspaceId(projectId), ["owner", "admin", "editor"])
+          || isSignedInAdmin()
+        );
+    }
+
+    function ownsProject(projectId) {
+      return isSignedIn()
+        && projectOwnerId(projectId) == request.auth.uid;
+    }
+
+    function parentProjectOwner(projectId) {
+      return get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId;
+    }
+
+    function signedInUserCanUsePremiumTemplates() {
+      return request.auth != null
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.entitlements.premiumTemplates == true;
+    }
+
+    function signedInUserCanRemoveBranding() {
+      return request.auth != null
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.entitlements.removeBranding == true;
+    }
+
+    function launchTemplateAllowedByPlan(templateKey) {
+      return !(templateKey in [
+          "midnight-gold",
+          "glass-startup",
+          "game-launch",
+          "feature-drop",
+          "bold-update-card",
+          "social-proof-launch",
+          "premium-saas-release",
+          "editorial-product-drop",
+          "cinematic-reveal",
+          "founder-letter-card",
+          "youtube-launch-cover",
+          "milestone-proof-card"
+        ])
+        || signedInUserCanUsePremiumTemplates();
+    }
+
+    function dispatchStyleAllowedByPlan(styleKey) {
+      return !(styleKey in [
+          "midnight-release",
+          "founder-journal",
+          "product-updates-pro",
+          "editorial-launch-room",
+          "cinematic-updates",
+          "premium-saas-changelog"
+        ])
+        || signedInUserCanUsePremiumTemplates();
+    }
+
+    function captionTemplateAllowedByPlan(templateKey) {
+      return !(templateKey in [
+          "premium-product-launch",
+          "founder-launch-note",
+          "gen-z-launch-drop",
+          "cinematic-launch-reveal",
+          "beta-launch",
+          "launch-countdown",
+          "early-access-announcement",
+          "pricing-update",
+          "product-milestone",
+          "linkedin-founder-post",
+          "youtube-description-launch",
+          "website-update",
+          "email-short"
+        ])
+        || signedInUserCanUsePremiumTemplates();
+    }
+
+    match /users/{userId} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == userId;
+      }
+
+      function validEntitlements(data) {
+        return data.entitlements is map
+          && data.entitlements.keys().hasOnly([
+            "maxProjects",
+            "maxPublicPages",
+            "maxCaptions",
+            "maxLaunchDesigns",
+            "monthlyPngExports",
+            "monthlyAudits",
+            "premiumTemplates",
+            "removeBranding",
+            "advancedReports",
+            "advancedLaunchHealth",
+            "maxWorkspaceMembers",
+            "maxClientReviewLinks",
+            "teamModeEnabled",
+            "clientApprovalsEnabled"
+          ])
+          && data.entitlements.maxProjects is int
+          && data.entitlements.maxPublicPages is int
+          && data.entitlements.maxCaptions is int
+          && data.entitlements.maxLaunchDesigns is int
+          && data.entitlements.monthlyPngExports is int
+          && data.entitlements.monthlyAudits is int
+          && data.entitlements.premiumTemplates is bool
+          && data.entitlements.removeBranding is bool
+          && data.entitlements.advancedReports is bool
+          && data.entitlements.advancedLaunchHealth is bool
+          && (
+            !data.entitlements.keys().hasAny(["maxWorkspaceMembers"])
+            || data.entitlements.maxWorkspaceMembers is int
+          )
+          && (
+            !data.entitlements.keys().hasAny(["maxClientReviewLinks"])
+            || data.entitlements.maxClientReviewLinks is int
+          )
+          && (
+            !data.entitlements.keys().hasAny(["teamModeEnabled"])
+            || data.entitlements.teamModeEnabled is bool
+          )
+          && (
+            !data.entitlements.keys().hasAny(["clientApprovalsEnabled"])
+            || data.entitlements.clientApprovalsEnabled is bool
+          );
+      }
+
+      function validUserBase(data) {
+        return data.keys().hasOnly([
+            "uid",
+            "name",
+            "email",
+            "photoURL",
+            "provider",
+            "plan",
+            "planStatus",
+            "planStartedAt",
+            "planExpiresAt",
+            "billingCustomerEmail",
+            "billingUpdatedAt",
+            "razorpayCustomerId",
+            "subscriptionId",
+            "subscriptionProvider",
+            "entitlements",
+            "role",
+            "accountStatus",
+            "adminNotes",
+            "lastAdminActionAt",
+            "lastAdminActionBy",
+            "createdAt",
+            "updatedAt",
+            "onboardingCompleted",
+            "onboardingStep",
+            "onboardingCompletedAt",
+            "betaWelcomeSeen",
+            "demoProjectCreated",
+            "preferredUseCase",
+            "defaultWorkspaceId",
+            "activeWorkspaceId",
+            "workspaceIds",
+            "teamOnboardingCompleted",
+            "projectCount",
+            "posterExportCount",
+            "captionCount"
+          ])
+          && data.uid == userId
+          && data.name is string
+          && data.name.size() <= 160
+          && data.email is string
+          && data.email.size() <= 320
+          && (data.photoURL == null || data.photoURL is string)
+          && data.provider is string
+          && data.provider.size() <= 80
+          && data.plan in ["free", "pro", "studio"]
+          && data.planStatus in ["free", "active", "expired", "cancelled", "payment_pending", "payment_failed"]
+          && (data.planStartedAt == null || data.planStartedAt is timestamp)
+          && (data.planExpiresAt == null || data.planExpiresAt is timestamp)
+          && data.billingCustomerEmail is string
+          && data.billingCustomerEmail.size() <= 320
+          && (data.billingUpdatedAt == null || data.billingUpdatedAt is timestamp)
+          && data.razorpayCustomerId is string
+          && data.razorpayCustomerId.size() <= 160
+          && data.subscriptionId is string
+          && data.subscriptionId.size() <= 160
+          && data.subscriptionProvider is string
+          && data.subscriptionProvider.size() <= 80
+          && validEntitlements(data)
+          && data.role in ["user", "admin", "owner"]
+          && data.accountStatus in ["active", "restricted", "suspended"]
+          && data.adminNotes is string
+          && data.adminNotes.size() <= 3000
+          && (data.lastAdminActionAt == null || data.lastAdminActionAt is timestamp)
+          && data.lastAdminActionBy is string
+          && data.lastAdminActionBy.size() <= 160
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.onboardingCompleted is bool
+          && data.onboardingStep is int
+          && data.onboardingStep >= 0
+          && data.onboardingStep <= 10
+          && (data.onboardingCompletedAt == null || data.onboardingCompletedAt is timestamp)
+          && data.betaWelcomeSeen is bool
+          && data.demoProjectCreated is bool
+          && data.preferredUseCase in [
+            "",
+            "SaaS/Product Launch",
+            "Website Launch",
+            "Game Launch",
+            "Tool Launch",
+            "Portfolio Launch",
+            "Client/Agency Launch",
+            "Other"
+          ]
+          && data.defaultWorkspaceId is string
+          && data.defaultWorkspaceId.size() <= 120
+          && data.activeWorkspaceId is string
+          && data.activeWorkspaceId.size() <= 120
+          && data.workspaceIds is list
+          && data.workspaceIds.size() <= 50
+          && data.teamOnboardingCompleted is bool
+          && data.projectCount is int
+          && data.posterExportCount is int
+          && data.captionCount is int;
+      }
+
+      function validFreeBillingDefaults(data) {
+        return data.plan == "free"
+          && data.planStatus == "free"
+          && data.planStartedAt == null
+          && data.planExpiresAt == null
+          && data.billingCustomerEmail == ""
+          && data.billingUpdatedAt == null
+          && data.subscriptionProvider == ""
+          && data.subscriptionId == ""
+          && data.razorpayCustomerId == ""
+          && data.entitlements.maxProjects == 2
+          && data.entitlements.maxPublicPages == 1
+          && data.entitlements.maxCaptions == 5
+          && data.entitlements.maxLaunchDesigns == 3
+          && data.entitlements.monthlyPngExports == 3
+          && data.entitlements.monthlyAudits == 3
+          && data.entitlements.premiumTemplates == false
+          && data.entitlements.removeBranding == false
+          && data.entitlements.advancedReports == false
+          && data.entitlements.advancedLaunchHealth == false
+          && data.entitlements.maxWorkspaceMembers == 1
+          && data.entitlements.maxClientReviewLinks == 0
+          && data.entitlements.teamModeEnabled == false
+          && data.entitlements.clientApprovalsEnabled == false
+          && data.accountStatus == "active"
+          && data.adminNotes == ""
+          && data.lastAdminActionAt == null
+          && data.lastAdminActionBy == "";
+      }
+
+      function validUserCreate() {
+        return validUserBase(request.resource.data)
+          && request.resource.data.role == "user"
+          && validFreeBillingDefaults(request.resource.data);
+      }
+
+      function validUserUpdate() {
+        return validUserBase(request.resource.data)
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            "name",
+            "email",
+            "photoURL",
+            "provider",
+            "plan",
+            "planStatus",
+            "planStartedAt",
+            "planExpiresAt",
+            "billingCustomerEmail",
+            "billingUpdatedAt",
+            "razorpayCustomerId",
+            "subscriptionId",
+            "subscriptionProvider",
+            "entitlements",
+            "accountStatus",
+            "adminNotes",
+            "lastAdminActionAt",
+            "lastAdminActionBy",
+            "updatedAt",
+            "onboardingCompleted",
+            "onboardingStep",
+            "onboardingCompletedAt",
+            "betaWelcomeSeen",
+            "demoProjectCreated",
+            "preferredUseCase",
+            "defaultWorkspaceId",
+            "activeWorkspaceId",
+            "workspaceIds",
+            "teamOnboardingCompleted",
+            "projectCount",
+            "posterExportCount",
+            "captionCount"
+          ])
+          && (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+              "accountStatus",
+              "adminNotes",
+              "lastAdminActionAt",
+              "lastAdminActionBy"
+            ])
+            || (
+              (
+                (!resource.data.keys().hasAny(["accountStatus"]) && request.resource.data.accountStatus == "active")
+                || (resource.data.keys().hasAny(["accountStatus"]) && request.resource.data.accountStatus == resource.data.accountStatus)
+              )
+              && (
+                (!resource.data.keys().hasAny(["adminNotes"]) && request.resource.data.adminNotes == "")
+                || (resource.data.keys().hasAny(["adminNotes"]) && request.resource.data.adminNotes == resource.data.adminNotes)
+              )
+              && (
+                (!resource.data.keys().hasAny(["lastAdminActionAt"]) && request.resource.data.lastAdminActionAt == null)
+                || (resource.data.keys().hasAny(["lastAdminActionAt"]) && request.resource.data.lastAdminActionAt == resource.data.lastAdminActionAt)
+              )
+              && (
+                (!resource.data.keys().hasAny(["lastAdminActionBy"]) && request.resource.data.lastAdminActionBy == "")
+                || (resource.data.keys().hasAny(["lastAdminActionBy"]) && request.resource.data.lastAdminActionBy == resource.data.lastAdminActionBy)
+              )
+            )
+          )
+          && (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+              "plan",
+              "planStatus",
+              "planStartedAt",
+              "planExpiresAt",
+              "billingCustomerEmail",
+              "billingUpdatedAt",
+              "razorpayCustomerId",
+              "subscriptionId",
+              "subscriptionProvider",
+              "entitlements"
+            ])
+            || validFreeBillingDefaults(request.resource.data)
+          );
+      }
+
+      function validUsageWrite() {
+        return request.resource.data.keys().hasOnly([
+            "userId",
+            "monthKey",
+            "pngExportsUsed",
+            "auditsUsed",
+            "captionsCreated",
+            "designsCreated",
+            "projectsCreated",
+            "publicPagesEnabled",
+            "createdAt",
+            "updatedAt"
+          ])
+          && request.resource.data.userId == userId
+          && request.resource.data.monthKey is string
+          && request.resource.data.monthKey.size() == 6
+          && request.resource.data.pngExportsUsed is int
+          && request.resource.data.pngExportsUsed >= 0
+          && request.resource.data.pngExportsUsed <= 100000
+          && request.resource.data.auditsUsed is int
+          && request.resource.data.auditsUsed >= 0
+          && request.resource.data.auditsUsed <= 100000
+          && request.resource.data.captionsCreated is int
+          && request.resource.data.captionsCreated >= 0
+          && request.resource.data.captionsCreated <= 100000
+          && request.resource.data.designsCreated is int
+          && request.resource.data.designsCreated >= 0
+          && request.resource.data.designsCreated <= 100000
+          && request.resource.data.projectsCreated is int
+          && request.resource.data.projectsCreated >= 0
+          && request.resource.data.projectsCreated <= 100000
+          && request.resource.data.publicPagesEnabled is int
+          && request.resource.data.publicPagesEnabled >= 0
+          && request.resource.data.publicPagesEnabled <= 100000
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp;
+      }
+
+      function validUsageUpdate() {
+        return validUsageWrite()
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.monthKey == resource.data.monthKey
+          && request.resource.data.createdAt == resource.data.createdAt
+          && (
+            !resource.data.keys().hasAll([
+              "pngExportsUsed",
+              "auditsUsed",
+              "captionsCreated",
+              "designsCreated",
+              "projectsCreated",
+              "publicPagesEnabled"
+            ])
+            || (
+              request.resource.data.pngExportsUsed >= resource.data.pngExportsUsed
+              && request.resource.data.auditsUsed >= resource.data.auditsUsed
+              && request.resource.data.captionsCreated >= resource.data.captionsCreated
+              && request.resource.data.designsCreated >= resource.data.designsCreated
+              && request.resource.data.projectsCreated >= resource.data.projectsCreated
+              && request.resource.data.publicPagesEnabled >= resource.data.publicPagesEnabled
+            )
+          );
+      }
+
+      allow read: if isOwner() || isSignedInAdmin();
+      allow create: if isOwner() && validUserCreate();
+      allow update: if isOwner() && validUserUpdate();
+      allow delete: if isOwner();
+
+      match /payments/{paymentId} {
+        allow read: if isOwner() || isSignedInAdmin();
+        allow create, update, delete: if false;
+      }
+
+      match /usage/{monthKey} {
+        allow read: if isOwner() || isSignedInAdmin();
+        allow create: if isOwner() && validUsageWrite();
+        allow update: if isOwner() && validUsageUpdate();
+        allow delete: if false;
+      }
+
+      match /templateUsage/{usageId} {
+        function validTemplateUsageCreate() {
+          return request.resource.data.keys().hasOnly([
+              "id",
+              "userId",
+              "projectId",
+              "module",
+              "templateKey",
+              "action",
+              "planAtUse",
+              "createdAt"
+            ])
+            && request.resource.data.id == usageId
+            && request.resource.data.userId == userId
+            && request.resource.data.projectId is string
+            && request.resource.data.projectId.size() <= 120
+            && request.resource.data.module in ["captions", "launch-studio", "dispatch-page", "dispatch-post"]
+            && request.resource.data.templateKey is string
+            && request.resource.data.templateKey.size() >= 1
+            && request.resource.data.templateKey.size() <= 140
+            && request.resource.data.action in ["previewed", "selected", "generated", "saved", "exported", "published"]
+            && request.resource.data.planAtUse in ["free", "pro", "studio"]
+            && request.resource.data.createdAt is timestamp;
+        }
+
+        allow read: if isOwner() || isSignedInAdmin();
+        allow create: if isOwner() && validTemplateUsageCreate();
+        allow update, delete: if false;
+      }
+    }
+
+    match /projects/{projectId} {
+      function validProjectBase(data) {
+        return data.keys().hasOnly([
+            "id",
+            "ownerId",
+            "workspaceId",
+            "projectAccessMode",
+            "collaborators",
+            "lastCollaborationAt",
+            "requiresApprovalBeforePublish",
+            "projectName",
+            "projectType",
+            "tagline",
+            "description",
+            "websiteUrl",
+            "launchDate",
+            "audience",
+            "status",
+            "logoUrl",
+            "brandColors",
+            "socialLinks",
+            "createdAt",
+            "updatedAt",
+            "archivedAt",
+            "isArchived",
+            "publicSlug",
+            "launchReadinessScore",
+            "checklistCompletedCount",
+            "checklistTotalCount",
+            "checklistRequiredTotal",
+            "checklistRequiredCompleted",
+            "checklistCriticalMissingCount",
+            "checklistLastUpdatedAt",
+            "latestAuditId",
+            "latestAuditScore",
+            "latestAuditLevel",
+            "latestAuditAt",
+            "latestAuditStatus",
+            "latestAuditCriticalIssues",
+            "latestAuditUrl",
+            "adminNotes",
+            "lastAdminActionAt",
+            "lastAdminActionBy",
+            "flaggedByAdmin",
+            "flaggedReason",
+            "moderationStatus",
+            "demoProject",
+            "createdFromDemo"
+          ])
+          && data.id == projectId
+          && data.ownerId is string
+          && data.ownerId.size() <= 120
+          && (!data.keys().hasAny(["workspaceId"]) || (data.workspaceId is string && data.workspaceId.size() <= 120))
+          && (!data.keys().hasAny(["projectAccessMode"]) || data.projectAccessMode in ["workspace", "owner_only"])
+          && (!data.keys().hasAny(["collaborators"]) || (data.collaborators is list && data.collaborators.size() <= 50))
+          && (!data.keys().hasAny(["lastCollaborationAt"]) || data.lastCollaborationAt == null || data.lastCollaborationAt is timestamp)
+          && (!data.keys().hasAny(["requiresApprovalBeforePublish"]) || data.requiresApprovalBeforePublish is bool)
+          && data.projectName is string
+          && data.projectName.size() >= 1
+          && data.projectName.size() <= 90
+          && data.projectType in ["SaaS", "Website", "Game", "Tool", "Blog", "Portfolio", "App", "Local Business", "Other"]
+          && data.tagline is string
+          && data.tagline.size() <= 140
+          && data.description is string
+          && data.description.size() <= 700
+          && data.websiteUrl is string
+          && data.websiteUrl.size() <= 1000
+          && data.launchDate is string
+          && data.launchDate.size() <= 80
+          && data.audience is string
+          && data.audience.size() <= 120
+          && data.status in ["Idea", "Building", "Pre-launch", "Launched", "Updating", "Archived"]
+          && (!data.keys().hasAny(["logoUrl"]) || (data.logoUrl is string && data.logoUrl.size() <= 1000))
+          && (!data.keys().hasAny(["brandColors"]) || (data.brandColors is list && data.brandColors.size() <= 20))
+          && (!data.keys().hasAny(["socialLinks"]) || (data.socialLinks is list && data.socialLinks.size() <= 20))
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && (!data.keys().hasAny(["archivedAt"]) || data.archivedAt == null || data.archivedAt is timestamp)
+          && (!data.keys().hasAny(["isArchived"]) || data.isArchived is bool)
+          && (!data.keys().hasAny(["publicSlug"]) || (data.publicSlug is string && data.publicSlug.size() <= 120))
+          && (!data.keys().hasAny(["launchReadinessScore"]) || (data.launchReadinessScore is int && data.launchReadinessScore >= 0 && data.launchReadinessScore <= 100))
+          && (!data.keys().hasAny(["checklistCompletedCount"]) || (data.checklistCompletedCount is int && data.checklistCompletedCount >= 0 && data.checklistCompletedCount <= 10000))
+          && (!data.keys().hasAny(["checklistTotalCount"]) || (data.checklistTotalCount is int && data.checklistTotalCount >= 0 && data.checklistTotalCount <= 10000))
+          && (!data.keys().hasAny(["checklistRequiredTotal"]) || (data.checklistRequiredTotal is int && data.checklistRequiredTotal >= 0 && data.checklistRequiredTotal <= 10000))
+          && (!data.keys().hasAny(["checklistRequiredCompleted"]) || (data.checklistRequiredCompleted is int && data.checklistRequiredCompleted >= 0 && data.checklistRequiredCompleted <= 10000))
+          && (!data.keys().hasAny(["checklistCriticalMissingCount"]) || (data.checklistCriticalMissingCount is int && data.checklistCriticalMissingCount >= 0 && data.checklistCriticalMissingCount <= 10000))
+          && (!data.keys().hasAny(["checklistLastUpdatedAt"]) || data.checklistLastUpdatedAt == null || data.checklistLastUpdatedAt is timestamp)
+          && (!data.keys().hasAny(["latestAuditId"]) || (data.latestAuditId is string && data.latestAuditId.size() <= 120))
+          && (!data.keys().hasAny(["latestAuditScore"]) || (data.latestAuditScore is int && data.latestAuditScore >= 0 && data.latestAuditScore <= 100))
+          && (!data.keys().hasAny(["latestAuditLevel"]) || data.latestAuditLevel in ["Poor", "Needs Work", "Decent", "Strong", "Excellent"])
+          && (!data.keys().hasAny(["latestAuditAt"]) || data.latestAuditAt == null || data.latestAuditAt is timestamp)
+          && (!data.keys().hasAny(["latestAuditStatus"]) || data.latestAuditStatus in ["", "Running", "Completed", "Failed"])
+          && (!data.keys().hasAny(["latestAuditCriticalIssues"]) || (data.latestAuditCriticalIssues is int && data.latestAuditCriticalIssues >= 0 && data.latestAuditCriticalIssues <= 10000))
+          && (!data.keys().hasAny(["latestAuditUrl"]) || (data.latestAuditUrl is string && data.latestAuditUrl.size() <= 1000))
+          && (!data.keys().hasAny(["adminNotes"]) || (data.adminNotes is string && data.adminNotes.size() <= 3000))
+          && (!data.keys().hasAny(["lastAdminActionAt"]) || data.lastAdminActionAt == null || data.lastAdminActionAt is timestamp)
+          && (!data.keys().hasAny(["lastAdminActionBy"]) || (data.lastAdminActionBy is string && data.lastAdminActionBy.size() <= 160))
+          && (!data.keys().hasAny(["flaggedByAdmin"]) || data.flaggedByAdmin is bool)
+          && (!data.keys().hasAny(["flaggedReason"]) || (data.flaggedReason is string && data.flaggedReason.size() <= 500))
+          && (!data.keys().hasAny(["moderationStatus"]) || data.moderationStatus in ["Active", "Flagged", "Disabled", "Under Review"])
+          && (!data.keys().hasAny(["demoProject"]) || data.demoProject is bool)
+          && (!data.keys().hasAny(["createdFromDemo"]) || data.createdFromDemo is bool);
+      }
+
+      function validProjectCreate() {
+        return isSignedIn()
+          && validProjectBase(request.resource.data)
+          && request.resource.data.ownerId == request.auth.uid
+          && request.resource.data.projectAccessMode in ["workspace", "owner_only"]
+          && request.resource.data.collaborators is list
+          && request.resource.data.lastCollaborationAt == null
+          && request.resource.data.requiresApprovalBeforePublish is bool
+          && request.resource.data.isArchived == false
+          && request.resource.data.launchReadinessScore == 0
+          && request.resource.data.checklistCompletedCount == 0
+          && request.resource.data.checklistTotalCount == 0
+          && request.resource.data.checklistRequiredTotal == 0
+          && request.resource.data.checklistRequiredCompleted == 0
+          && request.resource.data.checklistCriticalMissingCount == 0
+          && request.resource.data.latestAuditScore == 0
+          && request.resource.data.latestAuditCriticalIssues == 0;
+      }
+
+      function validProjectUpdate() {
+        return validProjectBase(request.resource.data)
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.ownerId == resource.data.ownerId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            "projectName",
+            "projectType",
+            "tagline",
+            "description",
+            "websiteUrl",
+            "launchDate",
+            "audience",
+            "status",
+            "isArchived",
+            "archivedAt",
+            "updatedAt",
+            "requiresApprovalBeforePublish",
+            "launchReadinessScore",
+            "checklistCompletedCount",
+            "checklistTotalCount",
+            "checklistRequiredTotal",
+            "checklistRequiredCompleted",
+            "checklistCriticalMissingCount",
+            "checklistLastUpdatedAt"
+          ]);
+      }
+
+      allow create: if validProjectCreate();
+
+      allow read: if canViewProjectData(resource.data);
+
+      allow delete: if request.auth != null
+        && resource.data.ownerId == request.auth.uid;
+
+      allow update: if canEditProjectData(resource.data)
+        && validProjectUpdate();
+
+      match /checklistItems/{itemId} {
+        allow read: if canViewProject(projectId);
+
+        allow create: if canEditProject(projectId)
+          && request.resource.data.ownerId == parentProjectOwner(projectId)
+          && request.resource.data.projectId == projectId;
+
+        allow update: if canEditProject(projectId)
+          && resource.data.ownerId == parentProjectOwner(projectId)
+          && request.resource.data.ownerId == resource.data.ownerId
+          && request.resource.data.projectId == projectId;
+
+        allow delete: if canEditProject(projectId)
+          && resource.data.ownerId == parentProjectOwner(projectId);
+      }
+
+      match /brandVault/{brandDocId} {
+        function projectOwnedByUser() {
+          return canEditProject(projectId);
+        }
+
+        function projectOwnedByUserOrAdmin() {
+          return canViewProject(projectId) || isSignedInAdmin();
+        }
+
+        function validBrandProfileWrite() {
+          return brandDocId == "profile"
+            && request.resource.data.keys().hasOnly([
+              "projectId",
+              "ownerId",
+              "logoUrl",
+              "primaryColor",
+              "secondaryColor",
+              "accentColor",
+              "backgroundColor",
+              "textColor",
+              "typographyStyle",
+              "visualStyle",
+              "brandTone",
+              "defaultCta",
+              "defaultHashtags",
+              "socialLinks",
+              "screenshots",
+              "taglineVariants",
+              "longDescription",
+              "brandNotes",
+              "completionScore",
+              "completionLevel",
+              "createdAt",
+              "updatedAt"
+            ])
+            && request.resource.data.projectId == projectId
+            && request.resource.data.ownerId == parentProjectOwner(projectId)
+            && request.resource.data.logoUrl is string
+            && request.resource.data.logoUrl.size() <= 1000
+            && request.resource.data.primaryColor is string
+            && request.resource.data.secondaryColor is string
+            && request.resource.data.accentColor is string
+            && request.resource.data.backgroundColor is string
+            && request.resource.data.textColor is string
+            && request.resource.data.typographyStyle is string
+            && request.resource.data.visualStyle is string
+            && request.resource.data.brandTone is string
+            && request.resource.data.defaultCta is string
+            && request.resource.data.defaultCta.size() <= 120
+            && request.resource.data.defaultHashtags is list
+            && request.resource.data.defaultHashtags.size() <= 20
+            && request.resource.data.socialLinks is map
+            && request.resource.data.socialLinks.keys().hasOnly([
+              "website",
+              "instagram",
+              "youtube",
+              "x",
+              "linkedin",
+              "github",
+              "productHunt",
+              "discord",
+              "supportEmail"
+            ])
+            && request.resource.data.screenshots is list
+            && request.resource.data.screenshots.size() <= 12
+            && request.resource.data.taglineVariants is list
+            && request.resource.data.taglineVariants.size() <= 8
+            && request.resource.data.longDescription is string
+            && request.resource.data.longDescription.size() <= 3000
+            && request.resource.data.brandNotes is string
+            && request.resource.data.brandNotes.size() <= 3000
+            && request.resource.data.completionScore is int
+            && request.resource.data.completionScore >= 0
+            && request.resource.data.completionScore <= 100
+            && request.resource.data.completionLevel is string
+            && request.resource.data.createdAt is timestamp
+            && request.resource.data.updatedAt is timestamp;
+        }
+
+        allow read: if projectOwnedByUserOrAdmin();
+
+        allow create: if projectOwnedByUser()
+          && validBrandProfileWrite();
+
+        allow update: if projectOwnedByUser()
+          && resource.data.ownerId == parentProjectOwner(projectId)
+          && validBrandProfileWrite();
+
+        allow delete: if projectOwnedByUser()
+          && resource.data.ownerId == parentProjectOwner(projectId);
+      }
+
+      match /captions/{captionId} {
+        function projectOwnedByUser() {
+          return canEditProject(projectId);
+        }
+
+        function projectOwnedByUserOrAdmin() {
+          return canViewProject(projectId) || isSignedInAdmin();
+        }
+
+        function validCaptionVariables() {
+          return request.resource.data.variables is map
+            && request.resource.data.variables.keys().hasOnly([
+              "headline",
+              "projectName",
+              "tagline",
+              "audience",
+              "launchDate",
+              "featureOne",
+              "featureTwo",
+              "featureThree",
+              "updateSummary",
+              "version",
+              "cta",
+              "link",
+              "customNote"
+            ])
+            && request.resource.data.variables.headline is string
+            && request.resource.data.variables.headline.size() <= 220
+            && request.resource.data.variables.projectName is string
+            && request.resource.data.variables.projectName.size() <= 120
+            && request.resource.data.variables.tagline is string
+            && request.resource.data.variables.tagline.size() <= 240
+            && request.resource.data.variables.audience is string
+            && request.resource.data.variables.audience.size() <= 160
+            && request.resource.data.variables.launchDate is string
+            && request.resource.data.variables.launchDate.size() <= 80
+            && request.resource.data.variables.featureOne is string
+            && request.resource.data.variables.featureOne.size() <= 220
+            && request.resource.data.variables.featureTwo is string
+            && request.resource.data.variables.featureTwo.size() <= 220
+            && request.resource.data.variables.featureThree is string
+            && request.resource.data.variables.featureThree.size() <= 220
+            && request.resource.data.variables.updateSummary is string
+            && request.resource.data.variables.updateSummary.size() <= 1200
+            && request.resource.data.variables.version is string
+            && request.resource.data.variables.version.size() <= 80
+            && request.resource.data.variables.cta is string
+            && request.resource.data.variables.cta.size() <= 160
+            && request.resource.data.variables.link is string
+            && request.resource.data.variables.link.size() <= 1000
+            && request.resource.data.variables.customNote is string
+            && request.resource.data.variables.customNote.size() <= 1200;
+        }
+
+        function validCaptionWrite() {
+          return request.resource.data.keys().hasOnly([
+              "id",
+              "projectId",
+              "ownerId",
+              "title",
+              "captionType",
+              "platform",
+              "tone",
+              "templateKey",
+              "content",
+              "variables",
+              "hashtags",
+              "status",
+              "copiedCount",
+              "createdAt",
+              "updatedAt",
+              "lastCopiedAt"
+            ])
+            && request.resource.data.id == captionId
+            && request.resource.data.projectId == projectId
+            && request.resource.data.ownerId == parentProjectOwner(projectId)
+            && request.resource.data.title is string
+            && request.resource.data.title.size() <= 160
+            && request.resource.data.captionType in [
+              "Launch Announcement",
+              "Beta Launch",
+              "Coming Soon",
+              "New Feature Update",
+              "Bug Fix Update",
+              "Major Version Release",
+              "Maintenance Notice",
+              "Product Milestone",
+              "Waitlist Open",
+              "Pricing Update",
+              "Short Promo",
+              "Website Update",
+              "Email Short"
+            ]
+            && request.resource.data.platform in [
+              "Instagram",
+              "YouTube Description",
+              "YouTube Community",
+              "X/Twitter",
+              "LinkedIn",
+              "WhatsApp",
+              "Website Update",
+              "Email Short",
+              "Generic"
+            ]
+            && request.resource.data.tone in [
+              "Premium",
+              "Professional",
+              "Playful",
+              "Bold",
+              "Minimal",
+              "Cinematic",
+              "Friendly",
+              "Gen Z",
+              "Elegant"
+            ]
+            && request.resource.data.templateKey is string
+            && request.resource.data.templateKey.size() <= 120
+            && captionTemplateAllowedByPlan(request.resource.data.templateKey)
+            && request.resource.data.content is string
+            && request.resource.data.content.size() <= 7000
+            && validCaptionVariables()
+            && request.resource.data.hashtags is list
+            && request.resource.data.hashtags.size() <= 20
+            && request.resource.data.status in ["Draft", "Saved", "Archived"]
+            && request.resource.data.copiedCount is int
+            && request.resource.data.copiedCount >= 0
+            && request.resource.data.copiedCount <= 100000
+            && request.resource.data.createdAt is timestamp
+            && request.resource.data.updatedAt is timestamp
+            && (request.resource.data.lastCopiedAt == null || request.resource.data.lastCopiedAt is timestamp);
+        }
+
+        function validCaptionCreate() {
+          return validCaptionWrite()
+            && request.resource.data.copiedCount == 0
+            && request.resource.data.status in ["Draft", "Saved"]
+            && request.resource.data.lastCopiedAt == null;
+        }
+
+        function validCaptionUpdate() {
+          return validCaptionWrite()
+            && request.resource.data.id == resource.data.id
+            && request.resource.data.projectId == resource.data.projectId
+            && request.resource.data.ownerId == resource.data.ownerId
+            && request.resource.data.createdAt == resource.data.createdAt
+            && (
+              request.resource.data.copiedCount == resource.data.copiedCount ||
+              request.resource.data.copiedCount == resource.data.copiedCount + 1
+            );
+        }
+
+        allow read: if projectOwnedByUserOrAdmin();
+
+        allow create: if projectOwnedByUser()
+          && validCaptionCreate();
+
+        allow update: if projectOwnedByUser()
+          && resource.data.ownerId == parentProjectOwner(projectId)
+          && validCaptionUpdate();
+
+        allow delete: if projectOwnedByUser()
+          && resource.data.ownerId == parentProjectOwner(projectId);
+      }
+
+      match /launchDesigns/{designId} {
+        function projectOwnedByUser() {
+          return canEditProject(projectId);
+        }
+
+        function projectOwnedByUserOrAdmin() {
+          return canViewProject(projectId) || isSignedInAdmin();
+        }
+
+        function validDesignContent() {
+          return request.resource.data.content is map
+            && request.resource.data.content.keys().hasOnly([
+              "headline",
+              "subheading",
+              "body",
+              "featureOne",
+              "featureTwo",
+              "featureThree",
+              "cta",
+              "url",
+              "badgeText",
+              "footerText",
+              "captionExcerpt"
+            ])
+            && request.resource.data.content.headline is string
+            && request.resource.data.content.headline.size() <= 180
+            && request.resource.data.content.subheading is string
+            && request.resource.data.content.subheading.size() <= 360
+            && request.resource.data.content.body is string
+            && request.resource.data.content.body.size() <= 1000
+            && request.resource.data.content.featureOne is string
+            && request.resource.data.content.featureOne.size() <= 180
+            && request.resource.data.content.featureTwo is string
+            && request.resource.data.content.featureTwo.size() <= 180
+            && request.resource.data.content.featureThree is string
+            && request.resource.data.content.featureThree.size() <= 180
+            && request.resource.data.content.cta is string
+            && request.resource.data.content.cta.size() <= 120
+            && request.resource.data.content.url is string
+            && request.resource.data.content.url.size() <= 1000
+            && request.resource.data.content.badgeText is string
+            && request.resource.data.content.badgeText.size() <= 80
+            && request.resource.data.content.footerText is string
+            && request.resource.data.content.footerText.size() <= 160
+            && request.resource.data.content.captionExcerpt is string
+            && request.resource.data.content.captionExcerpt.size() <= 600;
+        }
+
+        function validDesignStyle() {
+          return request.resource.data.style is map
+            && request.resource.data.style.keys().hasOnly([
+              "primaryColor",
+              "secondaryColor",
+              "accentColor",
+              "backgroundColor",
+              "textColor",
+              "layoutStyle",
+              "visualStyle",
+              "typographyStyle",
+              "brandTone",
+              "backgroundPattern",
+              "borderStyle"
+            ])
+            && request.resource.data.style.primaryColor is string
+            && request.resource.data.style.primaryColor.size() <= 20
+            && request.resource.data.style.secondaryColor is string
+            && request.resource.data.style.secondaryColor.size() <= 20
+            && request.resource.data.style.accentColor is string
+            && request.resource.data.style.accentColor.size() <= 20
+            && request.resource.data.style.backgroundColor is string
+            && request.resource.data.style.backgroundColor.size() <= 20
+            && request.resource.data.style.textColor is string
+            && request.resource.data.style.textColor.size() <= 20
+            && request.resource.data.style.layoutStyle in [
+              "Editorial",
+              "Split",
+              "Poster",
+              "Feature Grid",
+              "Minimal",
+              "Thumbnail"
+            ]
+            && request.resource.data.style.visualStyle in [
+              "Ivory Premium",
+              "Midnight Gold",
+              "Glass Startup",
+              "Founder Minimal",
+              "Game Launch",
+              "Creator Pop",
+              "Clean Tool",
+              "Editorial Launch"
+            ]
+            && request.resource.data.style.typographyStyle in [
+              "Editorial Serif",
+              "Clean Sans",
+              "Premium Mixed",
+              "Bold Startup",
+              "Minimal",
+              "Playful",
+              "Cinematic"
+            ]
+            && request.resource.data.style.brandTone in [
+              "Premium",
+              "Professional",
+              "Playful",
+              "Bold",
+              "Minimal",
+              "Cinematic",
+              "Friendly",
+              "Gen Z",
+              "Elegant"
+            ]
+            && request.resource.data.style.backgroundPattern in [
+              "Subtle Grid",
+              "Soft Noise",
+              "Plain",
+              "Editorial Lines",
+              "Glass Bands"
+            ]
+            && request.resource.data.style.borderStyle in ["Soft", "Strong", "None"];
+        }
+
+        function validDesignAssets() {
+          return request.resource.data.assets is map
+            && request.resource.data.assets.keys().hasOnly([
+              "logoUrl",
+              "screenshotUrl",
+              "backgroundImageUrl",
+              "iconUrl"
+            ])
+            && request.resource.data.assets.logoUrl is string
+            && request.resource.data.assets.logoUrl.size() <= 1000
+            && request.resource.data.assets.screenshotUrl is string
+            && request.resource.data.assets.screenshotUrl.size() <= 1000
+            && request.resource.data.assets.backgroundImageUrl is string
+            && request.resource.data.assets.backgroundImageUrl.size() <= 1000
+            && request.resource.data.assets.iconUrl is string
+            && request.resource.data.assets.iconUrl.size() <= 1000;
+        }
+
+        function validLaunchDesignWrite() {
+          return request.resource.data.keys().hasOnly([
+              "id",
+              "projectId",
+              "ownerId",
+              "title",
+              "designType",
+              "format",
+              "customWidth",
+              "customHeight",
+              "templateKey",
+              "status",
+              "content",
+              "style",
+              "assets",
+              "linkedCaptionId",
+              "exportedCount",
+              "createdAt",
+              "updatedAt",
+              "lastExportedAt"
+            ])
+            && request.resource.data.id == designId
+            && request.resource.data.projectId == projectId
+            && request.resource.data.ownerId == parentProjectOwner(projectId)
+            && request.resource.data.title is string
+            && request.resource.data.title.size() <= 180
+            && request.resource.data.designType in [
+              "Launch Announcement",
+              "Coming Soon",
+              "Update Announcement",
+              "New Feature",
+              "Bug Fix",
+              "Milestone",
+              "YouTube Thumbnail",
+              "Instagram Post",
+              "Instagram Story",
+              "X/Twitter Graphic",
+              "LinkedIn Card",
+              "Website Hero",
+              "Dispatch Card"
+            ]
+            && request.resource.data.format in [
+              "Instagram Square",
+              "Instagram Story",
+              "YouTube Thumbnail",
+              "X/Twitter Post",
+              "LinkedIn Banner",
+              "Website Hero Card",
+              "Update Card",
+              "Custom"
+            ]
+            && request.resource.data.customWidth is int
+            && request.resource.data.customWidth >= 128
+            && request.resource.data.customWidth <= 6000
+            && request.resource.data.customHeight is int
+            && request.resource.data.customHeight >= 128
+            && request.resource.data.customHeight <= 6000
+            && request.resource.data.templateKey in [
+              "ivory-launch",
+              "midnight-gold",
+              "glass-startup",
+              "founder-minimal",
+              "game-launch",
+              "update-dispatch",
+              "bold-update-card",
+              "coming-soon",
+              "feature-drop",
+              "social-proof-launch",
+              "premium-saas-release",
+              "editorial-product-drop",
+              "cinematic-reveal",
+              "founder-letter-card",
+              "youtube-launch-cover",
+              "story-teaser",
+              "milestone-proof-card"
+            ]
+            && request.resource.data.status in ["Draft", "Saved", "Archived"]
+            && validDesignContent()
+            && validDesignStyle()
+            && validDesignAssets()
+            && request.resource.data.linkedCaptionId is string
+            && request.resource.data.linkedCaptionId.size() <= 120
+            && request.resource.data.exportedCount is int
+            && request.resource.data.exportedCount >= 0
+            && request.resource.data.exportedCount <= 100000
+            && request.resource.data.createdAt is timestamp
+            && request.resource.data.updatedAt is timestamp
+            && (request.resource.data.lastExportedAt == null || request.resource.data.lastExportedAt is timestamp)
+            && launchTemplateAllowedByPlan(request.resource.data.templateKey);
+        }
+
+        function validLaunchDesignCreate() {
+          return validLaunchDesignWrite()
+            && request.resource.data.exportedCount == 0
+            && request.resource.data.status in ["Draft", "Saved"]
+            && request.resource.data.lastExportedAt == null;
+        }
+
+        function validLaunchDesignUpdate() {
+          return validLaunchDesignWrite()
+            && request.resource.data.id == resource.data.id
+            && request.resource.data.projectId == resource.data.projectId
+            && request.resource.data.ownerId == resource.data.ownerId
+            && request.resource.data.createdAt == resource.data.createdAt
+            && (
+              request.resource.data.exportedCount == resource.data.exportedCount ||
+              request.resource.data.exportedCount == resource.data.exportedCount + 1
+            );
+        }
+
+        allow read: if projectOwnedByUserOrAdmin();
+
+        allow create: if projectOwnedByUser()
+          && validLaunchDesignCreate();
+
+        allow update: if projectOwnedByUser()
+          && resource.data.ownerId == parentProjectOwner(projectId)
+          && validLaunchDesignUpdate();
+
+        allow delete: if projectOwnedByUser()
+          && resource.data.ownerId == parentProjectOwner(projectId);
+      }
+
+      match /audits/{auditId} {
+        function projectOwnedByUser() {
+          return canEditProject(projectId);
+        }
+
+        function projectOwnedByUserOrAdmin() {
+          return canViewProject(projectId) || isSignedInAdmin();
+        }
+
+        function validAuditCheck(checkKey) {
+          let check = request.resource.data.checks[checkKey];
+          return check is map
+            && check.keys().hasOnly([
+              "key",
+              "label",
+              "status",
+              "score",
+              "maxScore",
+              "severity",
+              "message",
+              "details",
+              "evidence"
+            ])
+            && check.key == checkKey
+            && check.label is string
+            && check.label.size() <= 120
+            && check.status in ["Pass", "Warning", "Fail", "Unknown"]
+            && check.score is int
+            && check.score >= 0
+            && check.score <= 100
+            && check.maxScore is int
+            && check.maxScore >= 0
+            && check.maxScore <= 100
+            && check.severity in ["Critical", "High", "Medium", "Low", "Info"]
+            && check.message is string
+            && check.message.size() <= 500
+            && check.details is string
+            && check.details.size() <= 1200
+            && (!check.keys().hasAny(["evidence"]) || (check.evidence is list && check.evidence.size() <= 8));
+        }
+
+        function validAuditChecks() {
+          return request.resource.data.checks is map
+            && (
+              (
+                request.resource.data.status == "Running"
+                && request.resource.data.checks.keys().size() == 0
+              )
+              || (
+                request.resource.data.checks.keys().hasAll([
+                  "reachable",
+                  "https",
+                  "statusOk",
+                  "title",
+                  "metaDescription",
+                  "canonical",
+                  "favicon",
+                  "viewport",
+                  "openGraph",
+                  "twitterCard",
+                  "robotsTxt",
+                  "sitemapXml",
+                  "privacyPage",
+                  "termsPage",
+                  "contactPage",
+                  "refundPage",
+                  "headingStructure",
+                  "imageAltCoverage",
+                  "brokenInternalLinks",
+                  "externalLinks"
+                ])
+                && request.resource.data.checks.keys().hasOnly([
+                  "reachable",
+                  "https",
+                  "statusOk",
+                  "title",
+                  "metaDescription",
+                  "canonical",
+                  "favicon",
+                  "viewport",
+                  "openGraph",
+                  "twitterCard",
+                  "robotsTxt",
+                  "sitemapXml",
+                  "privacyPage",
+                  "termsPage",
+                  "contactPage",
+                  "refundPage",
+                  "headingStructure",
+                  "imageAltCoverage",
+                  "brokenInternalLinks",
+                  "externalLinks"
+                ])
+                && validAuditCheck("reachable")
+                && validAuditCheck("https")
+                && validAuditCheck("statusOk")
+                && validAuditCheck("title")
+                && validAuditCheck("metaDescription")
+                && validAuditCheck("canonical")
+                && validAuditCheck("favicon")
+                && validAuditCheck("viewport")
+                && validAuditCheck("openGraph")
+                && validAuditCheck("twitterCard")
+                && validAuditCheck("robotsTxt")
+                && validAuditCheck("sitemapXml")
+                && validAuditCheck("privacyPage")
+                && validAuditCheck("termsPage")
+                && validAuditCheck("contactPage")
+                && validAuditCheck("refundPage")
+                && validAuditCheck("headingStructure")
+                && validAuditCheck("imageAltCoverage")
+                && validAuditCheck("brokenInternalLinks")
+                && validAuditCheck("externalLinks")
+              )
+            );
+        }
+
+        function validAuditTechnical() {
+          return request.resource.data.technical is map
+            && request.resource.data.technical.keys().hasOnly([
+              "finalUrl",
+              "httpStatus",
+              "contentType",
+              "responseTimeMs",
+              "redirects",
+              "checkedLinksCount",
+              "brokenLinksCount",
+              "brokenLinks",
+              "titleText",
+              "metaDescriptionLength",
+              "openGraphTagsFound",
+              "twitterCardFound",
+              "robotsStatus",
+              "sitemapStatus",
+              "imageAltCoverage",
+              "scannedAt",
+              "userAgent"
+            ])
+            && request.resource.data.technical.finalUrl is string
+            && request.resource.data.technical.finalUrl.size() <= 1000
+            && request.resource.data.technical.httpStatus is int
+            && request.resource.data.technical.httpStatus >= 0
+            && request.resource.data.technical.httpStatus <= 599
+            && request.resource.data.technical.contentType is string
+            && request.resource.data.technical.contentType.size() <= 160
+            && request.resource.data.technical.responseTimeMs is int
+            && request.resource.data.technical.responseTimeMs >= 0
+            && request.resource.data.technical.responseTimeMs <= 60000
+            && request.resource.data.technical.redirects is list
+            && request.resource.data.technical.redirects.size() <= 8
+            && request.resource.data.technical.checkedLinksCount is int
+            && request.resource.data.technical.checkedLinksCount >= 0
+            && request.resource.data.technical.checkedLinksCount <= 25
+            && request.resource.data.technical.brokenLinksCount is int
+            && request.resource.data.technical.brokenLinksCount >= 0
+            && request.resource.data.technical.brokenLinksCount <= 25
+            && request.resource.data.technical.brokenLinks is list
+            && request.resource.data.technical.brokenLinks.size() <= 5
+            && request.resource.data.technical.titleText is string
+            && request.resource.data.technical.titleText.size() <= 240
+            && request.resource.data.technical.metaDescriptionLength is int
+            && request.resource.data.technical.metaDescriptionLength >= 0
+            && request.resource.data.technical.metaDescriptionLength <= 500
+            && request.resource.data.technical.openGraphTagsFound is list
+            && request.resource.data.technical.openGraphTagsFound.size() <= 20
+            && request.resource.data.technical.twitterCardFound is bool
+            && request.resource.data.technical.robotsStatus is int
+            && request.resource.data.technical.robotsStatus >= 0
+            && request.resource.data.technical.robotsStatus <= 599
+            && request.resource.data.technical.sitemapStatus is int
+            && request.resource.data.technical.sitemapStatus >= 0
+            && request.resource.data.technical.sitemapStatus <= 599
+            && request.resource.data.technical.imageAltCoverage is int
+            && request.resource.data.technical.imageAltCoverage >= 0
+            && request.resource.data.technical.imageAltCoverage <= 100
+            && request.resource.data.technical.scannedAt is string
+            && request.resource.data.technical.scannedAt.size() <= 80
+            && request.resource.data.technical.userAgent is string
+            && request.resource.data.technical.userAgent.size() <= 160;
+        }
+
+        function validAuditWrite() {
+          return request.resource.data.keys().hasOnly([
+              "id",
+              "projectId",
+              "ownerId",
+              "websiteUrl",
+              "normalizedUrl",
+              "status",
+              "auditScore",
+              "auditLevel",
+              "startedAt",
+              "completedAt",
+              "createdAt",
+              "updatedAt",
+              "summary",
+              "checks",
+              "issues",
+              "recommendations",
+              "technical",
+              "errorMessage"
+            ])
+            && request.resource.data.id == auditId
+            && request.resource.data.projectId == projectId
+            && request.resource.data.ownerId == parentProjectOwner(projectId)
+            && request.resource.data.websiteUrl is string
+            && request.resource.data.websiteUrl.size() <= 1000
+            && request.resource.data.normalizedUrl is string
+            && request.resource.data.normalizedUrl.size() <= 1000
+            && request.resource.data.status in ["Running", "Completed", "Failed"]
+            && request.resource.data.auditScore is int
+            && request.resource.data.auditScore >= 0
+            && request.resource.data.auditScore <= 100
+            && request.resource.data.auditLevel in ["Poor", "Needs Work", "Decent", "Strong", "Excellent"]
+            && request.resource.data.startedAt is timestamp
+            && (request.resource.data.completedAt == null || request.resource.data.completedAt is timestamp)
+            && request.resource.data.createdAt is timestamp
+            && request.resource.data.updatedAt is timestamp
+            && request.resource.data.summary is string
+            && request.resource.data.summary.size() <= 800
+            && validAuditChecks()
+            && request.resource.data.issues is list
+            && request.resource.data.issues.size() <= 30
+            && request.resource.data.recommendations is list
+            && request.resource.data.recommendations.size() <= 30
+            && validAuditTechnical()
+            && request.resource.data.errorMessage is string
+            && request.resource.data.errorMessage.size() <= 800;
+        }
+
+        function validAuditCreate() {
+          return validAuditWrite()
+            && request.resource.data.status in ["Running", "Completed", "Failed"];
+        }
+
+        function validAuditUpdate() {
+          return validAuditWrite()
+            && request.resource.data.id == resource.data.id
+            && request.resource.data.projectId == resource.data.projectId
+            && request.resource.data.ownerId == resource.data.ownerId
+            && request.resource.data.createdAt == resource.data.createdAt;
+        }
+
+        allow read: if projectOwnedByUserOrAdmin();
+
+        allow create: if projectOwnedByUser()
+          && validAuditCreate();
+
+        allow update: if projectOwnedByUser()
+          && resource.data.ownerId == parentProjectOwner(projectId)
+          && validAuditUpdate();
+
+        allow delete: if projectOwnedByUser()
+          && resource.data.ownerId == parentProjectOwner(projectId);
+      }
+
+      match /reportSnapshots/{snapshotId} {
+        function projectVisibleToUserOrAdmin() {
+          return canViewProject(projectId) || isSignedInAdmin();
+        }
+
+        function projectEditableByUser() {
+          return canEditProject(projectId);
+        }
+
+        function validReportSnapshotCreate() {
+          return request.resource.data.keys().hasOnly([
+              "id",
+              "projectId",
+              "ownerId",
+              "createdBy",
+              "projectName",
+              "projectType",
+              "projectStatus",
+              "overallScore",
+              "riskLevel",
+              "confidenceLabel",
+              "requiredCompletionScore",
+              "criticalMissingCount",
+              "completedCount",
+              "totalCount",
+              "auditScore",
+              "auditStatus",
+              "auditLevel",
+              "auditCriticalIssues",
+              "strongestCategory",
+              "weakestCategory",
+              "topActionTitle",
+              "topActionSeverity",
+              "summary",
+              "createdAt"
+            ])
+            && request.resource.data.id == snapshotId
+            && request.resource.data.projectId == projectId
+            && request.resource.data.ownerId == parentProjectOwner(projectId)
+            && request.resource.data.createdBy == request.auth.uid
+            && request.resource.data.projectName is string
+            && request.resource.data.projectName.size() <= 180
+            && request.resource.data.projectType is string
+            && request.resource.data.projectType.size() <= 80
+            && request.resource.data.projectStatus is string
+            && request.resource.data.projectStatus.size() <= 80
+            && request.resource.data.overallScore is int
+            && request.resource.data.overallScore >= 0
+            && request.resource.data.overallScore <= 100
+            && request.resource.data.riskLevel in ["Critical Risk", "High Risk", "Medium Risk", "Low Risk", "Launch Safe"]
+            && request.resource.data.confidenceLabel in [
+              "Weak launch confidence",
+              "Improving launch confidence",
+              "Good launch confidence",
+              "Strong launch confidence",
+              "Premium launch confidence"
+            ]
+            && request.resource.data.requiredCompletionScore is int
+            && request.resource.data.requiredCompletionScore >= 0
+            && request.resource.data.requiredCompletionScore <= 100
+            && request.resource.data.criticalMissingCount is int
+            && request.resource.data.criticalMissingCount >= 0
+            && request.resource.data.criticalMissingCount <= 1000
+            && request.resource.data.completedCount is int
+            && request.resource.data.completedCount >= 0
+            && request.resource.data.completedCount <= 1000
+            && request.resource.data.totalCount is int
+            && request.resource.data.totalCount >= 0
+            && request.resource.data.totalCount <= 1000
+            && request.resource.data.auditScore is int
+            && request.resource.data.auditScore >= 0
+            && request.resource.data.auditScore <= 100
+            && request.resource.data.auditStatus is string
+            && request.resource.data.auditStatus in ["", "Running", "Completed", "Failed"]
+            && request.resource.data.auditLevel is string
+            && request.resource.data.auditLevel in ["", "Poor", "Needs Work", "Decent", "Strong", "Excellent"]
+            && request.resource.data.auditCriticalIssues is int
+            && request.resource.data.auditCriticalIssues >= 0
+            && request.resource.data.auditCriticalIssues <= 1000
+            && request.resource.data.strongestCategory is string
+            && request.resource.data.strongestCategory.size() <= 80
+            && request.resource.data.weakestCategory is string
+            && request.resource.data.weakestCategory.size() <= 80
+            && request.resource.data.topActionTitle is string
+            && request.resource.data.topActionTitle.size() <= 220
+            && request.resource.data.topActionSeverity is string
+            && request.resource.data.topActionSeverity in ["", "Critical", "High", "Medium", "Low"]
+            && request.resource.data.summary is string
+            && request.resource.data.summary.size() <= 2000
+            && request.resource.data.createdAt is timestamp;
+        }
+
+        allow read: if projectVisibleToUserOrAdmin();
+        allow create: if projectEditableByUser()
+          && validReportSnapshotCreate();
+        allow update, delete: if false;
+      }
+
+      match /publicSettings/{settingId} {
+        function projectOwnedByUser() {
+          return canEditProject(projectId);
+        }
+
+        function projectOwnedByUserOrAdmin() {
+          return canViewProject(projectId) || isSignedInAdmin();
+        }
+
+        function validPublicSettingsWrite() {
+          return settingId == "profile"
+            && request.resource.data.keys().hasOnly([
+              "projectId",
+              "ownerId",
+              "publicSlug",
+              "isPublic",
+              "publicTitle",
+              "publicTagline",
+              "publicDescription",
+              "publicCta",
+              "publicUrl",
+              "dispatchStyleKey",
+              "showBranding",
+              "showTimeline",
+              "showSocialLinks",
+              "showLaunchScore",
+              "showReportsBadge",
+              "seoTitle",
+              "seoDescription",
+              "ogImageUrl",
+              "createdAt",
+              "updatedAt"
+            ])
+            && request.resource.data.projectId == projectId
+            && request.resource.data.ownerId == parentProjectOwner(projectId)
+            && request.resource.data.publicSlug is string
+            && request.resource.data.publicSlug.size() >= 3
+            && request.resource.data.publicSlug.size() <= 80
+            && request.resource.data.isPublic is bool
+            && request.resource.data.publicTitle is string
+            && request.resource.data.publicTitle.size() <= 160
+            && request.resource.data.publicTagline is string
+            && request.resource.data.publicTagline.size() <= 240
+            && request.resource.data.publicDescription is string
+            && request.resource.data.publicDescription.size() <= 2000
+            && request.resource.data.publicCta is string
+            && request.resource.data.publicCta.size() <= 120
+            && request.resource.data.publicUrl is string
+            && request.resource.data.publicUrl.size() <= 1000
+            && request.resource.data.dispatchStyleKey in [
+              "clean-timeline",
+              "ivory-dispatch",
+              "midnight-release",
+              "founder-journal",
+              "product-updates-pro",
+              "editorial-launch-room",
+              "cinematic-updates",
+              "premium-saas-changelog"
+            ]
+            && dispatchStyleAllowedByPlan(request.resource.data.dispatchStyleKey)
+            && request.resource.data.showBranding is bool
+            && request.resource.data.showTimeline is bool
+            && request.resource.data.showSocialLinks is bool
+            && request.resource.data.showLaunchScore is bool
+            && request.resource.data.showReportsBadge is bool
+            && request.resource.data.seoTitle is string
+            && request.resource.data.seoTitle.size() <= 180
+            && request.resource.data.seoDescription is string
+            && request.resource.data.seoDescription.size() <= 320
+            && request.resource.data.ogImageUrl is string
+            && request.resource.data.ogImageUrl.size() <= 1000
+            && request.resource.data.createdAt is timestamp
+            && request.resource.data.updatedAt is timestamp
+            && (request.resource.data.showBranding == true || signedInUserCanRemoveBranding());
+        }
+
+        allow read: if projectOwnedByUserOrAdmin();
+
+        allow create: if projectOwnedByUser()
+          && validPublicSettingsWrite();
+
+        allow update: if projectOwnedByUser()
+          && resource.data.ownerId == parentProjectOwner(projectId)
+          && validPublicSettingsWrite()
+          && request.resource.data.projectId == resource.data.projectId
+          && request.resource.data.ownerId == resource.data.ownerId
+          && request.resource.data.createdAt == resource.data.createdAt;
+
+        allow delete: if projectOwnedByUser()
+          && resource.data.ownerId == parentProjectOwner(projectId);
+      }
+
+      match /dispatchPosts/{postId} {
+        function projectOwnedByUser() {
+          return canEditProject(projectId);
+        }
+
+        function projectOwnedByUserOrAdmin() {
+          return canViewProject(projectId) || isSignedInAdmin();
+        }
+
+        function validDispatchPostWrite() {
+          return request.resource.data.keys().hasOnly([
+              "id",
+              "projectId",
+              "ownerId",
+              "title",
+              "slug",
+              "summary",
+              "content",
+              "updateType",
+              "status",
+              "version",
+              "tags",
+              "coverImageUrl",
+              "linkedCaptionId",
+              "linkedDesignId",
+              "featured",
+              "pinned",
+              "publishedAt",
+              "createdAt",
+              "updatedAt",
+              "archivedAt",
+              "viewCount",
+              "shareCount"
+            ])
+            && request.resource.data.id == postId
+            && request.resource.data.projectId == projectId
+            && request.resource.data.ownerId == parentProjectOwner(projectId)
+            && request.resource.data.title is string
+            && request.resource.data.title.size() <= 180
+            && request.resource.data.slug is string
+            && request.resource.data.slug.size() >= 3
+            && request.resource.data.slug.size() <= 100
+            && request.resource.data.summary is string
+            && request.resource.data.summary.size() <= 400
+            && request.resource.data.content is string
+            && request.resource.data.content.size() <= 12000
+            && request.resource.data.updateType in [
+              "Launch",
+              "New Feature",
+              "Improvement",
+              "Bug Fix",
+              "Maintenance",
+              "Coming Soon",
+              "Milestone",
+              "Version Release",
+              "Pricing Update",
+              "Announcement"
+            ]
+            && request.resource.data.status in ["Draft", "Published", "Archived"]
+            && request.resource.data.version is string
+            && request.resource.data.version.size() <= 80
+            && request.resource.data.tags is list
+            && request.resource.data.tags.size() <= 12
+            && request.resource.data.coverImageUrl is string
+            && request.resource.data.coverImageUrl.size() <= 1000
+            && request.resource.data.linkedCaptionId is string
+            && request.resource.data.linkedCaptionId.size() <= 120
+            && request.resource.data.linkedDesignId is string
+            && request.resource.data.linkedDesignId.size() <= 120
+            && request.resource.data.featured is bool
+            && request.resource.data.pinned is bool
+            && (request.resource.data.publishedAt == null || request.resource.data.publishedAt is timestamp)
+            && request.resource.data.createdAt is timestamp
+            && request.resource.data.updatedAt is timestamp
+            && (request.resource.data.archivedAt == null || request.resource.data.archivedAt is timestamp)
+            && request.resource.data.viewCount is int
+            && request.resource.data.viewCount >= 0
+            && request.resource.data.viewCount <= 10000000
+            && request.resource.data.shareCount is int
+            && request.resource.data.shareCount >= 0
+            && request.resource.data.shareCount <= 10000000;
+        }
+
+        function validDispatchPostCreate() {
+          return validDispatchPostWrite()
+            && request.resource.data.status in ["Draft", "Published"]
+            && request.resource.data.viewCount == 0
+            && request.resource.data.shareCount == 0;
+        }
+
+        function validDispatchPostUpdate() {
+          return validDispatchPostWrite()
+            && request.resource.data.id == resource.data.id
+            && request.resource.data.projectId == resource.data.projectId
+            && request.resource.data.ownerId == resource.data.ownerId
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.viewCount == resource.data.viewCount
+            && request.resource.data.shareCount == resource.data.shareCount;
+        }
+
+        allow read: if projectOwnedByUserOrAdmin();
+
+        allow create: if projectOwnedByUser()
+          && validDispatchPostCreate();
+
+        allow update: if projectOwnedByUser()
+          && resource.data.ownerId == parentProjectOwner(projectId)
+          && validDispatchPostUpdate();
+
+        allow delete: if projectOwnedByUser()
+          && resource.data.ownerId == parentProjectOwner(projectId);
+      }
+    }
+
+    match /publicLaunchPages/{publicSlug} {
+      function ownerOrPublic() {
+        return (
+            resource.data.isPublic == true
+            && resource.data.disabledByAdmin != true
+          )
+          || (
+            request.auth != null
+            && (
+              resource.data.ownerId == request.auth.uid
+              || canViewProject(resource.data.projectId)
+              || isSignedInAdmin()
+            )
+          );
+      }
+
+      function requestProjectOwnedByUser() {
+        return request.auth != null
+          && get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.ownerId == request.auth.uid;
+      }
+
+      function validPublicPageWrite() {
+        return request.resource.data.keys().hasOnly([
+            "projectId",
+            "ownerId",
+            "publicSlug",
+            "isPublic",
+            "projectName",
+            "projectType",
+            "publicTitle",
+            "publicTagline",
+            "publicDescription",
+            "publicCta",
+            "publicUrl",
+            "dispatchStyleKey",
+            "logoUrl",
+            "brandColors",
+            "socialLinks",
+            "seoTitle",
+            "seoDescription",
+            "ogImageUrl",
+            "showBranding",
+            "showTimeline",
+            "showSocialLinks",
+            "showLaunchScore",
+            "showReportsBadge",
+            "launchReadinessScore",
+            "viewCount",
+            "updatesViewCount",
+            "ctaClickCount",
+            "shareCount",
+            "moderationStatus",
+            "disabledByAdmin",
+            "disabledReason",
+            "disabledAt",
+            "reviewedAt",
+            "reviewedBy",
+            "createdAt",
+            "updatedAt"
+          ])
+          && request.resource.data.publicSlug == publicSlug
+          && request.resource.data.ownerId == request.auth.uid
+          && request.resource.data.projectId is string
+          && request.resource.data.projectId.size() <= 120
+          && request.resource.data.isPublic is bool
+          && request.resource.data.projectName is string
+          && request.resource.data.projectName.size() <= 160
+          && request.resource.data.projectType is string
+          && request.resource.data.projectType.size() <= 80
+          && request.resource.data.publicTitle is string
+          && request.resource.data.publicTitle.size() <= 160
+          && request.resource.data.publicTagline is string
+          && request.resource.data.publicTagline.size() <= 240
+          && request.resource.data.publicDescription is string
+          && request.resource.data.publicDescription.size() <= 2000
+          && request.resource.data.publicCta is string
+          && request.resource.data.publicCta.size() <= 120
+          && request.resource.data.publicUrl is string
+          && request.resource.data.publicUrl.size() <= 1000
+          && request.resource.data.dispatchStyleKey in [
+            "clean-timeline",
+            "ivory-dispatch",
+            "midnight-release",
+            "founder-journal",
+            "product-updates-pro",
+            "editorial-launch-room",
+            "cinematic-updates",
+            "premium-saas-changelog"
+          ]
+          && dispatchStyleAllowedByPlan(request.resource.data.dispatchStyleKey)
+          && request.resource.data.logoUrl is string
+          && request.resource.data.logoUrl.size() <= 1000
+          && request.resource.data.brandColors is map
+          && request.resource.data.socialLinks is map
+          && request.resource.data.seoTitle is string
+          && request.resource.data.seoTitle.size() <= 180
+          && request.resource.data.seoDescription is string
+          && request.resource.data.seoDescription.size() <= 320
+          && request.resource.data.ogImageUrl is string
+          && request.resource.data.ogImageUrl.size() <= 1000
+          && request.resource.data.showBranding is bool
+          && request.resource.data.showTimeline is bool
+          && request.resource.data.showSocialLinks is bool
+          && request.resource.data.showLaunchScore is bool
+          && request.resource.data.showReportsBadge is bool
+          && request.resource.data.launchReadinessScore is int
+          && request.resource.data.launchReadinessScore >= 0
+          && request.resource.data.launchReadinessScore <= 100
+          && request.resource.data.viewCount is int
+          && request.resource.data.viewCount >= 0
+          && request.resource.data.viewCount <= 10000000
+          && request.resource.data.updatesViewCount is int
+          && request.resource.data.updatesViewCount >= 0
+          && request.resource.data.updatesViewCount <= 10000000
+          && request.resource.data.ctaClickCount is int
+          && request.resource.data.ctaClickCount >= 0
+          && request.resource.data.ctaClickCount <= 10000000
+          && request.resource.data.shareCount is int
+          && request.resource.data.shareCount >= 0
+          && request.resource.data.shareCount <= 10000000
+          && (request.resource.data.moderationStatus == null || request.resource.data.moderationStatus in ["Active", "Flagged", "Disabled", "Under Review"])
+          && (request.resource.data.disabledByAdmin == null || request.resource.data.disabledByAdmin is bool)
+          && (request.resource.data.disabledReason == null || request.resource.data.disabledReason is string)
+          && (request.resource.data.disabledReason == null || request.resource.data.disabledReason.size() <= 500)
+          && (request.resource.data.disabledAt == null || request.resource.data.disabledAt is timestamp)
+          && (request.resource.data.reviewedAt == null || request.resource.data.reviewedAt is timestamp)
+          && (request.resource.data.reviewedBy == null || request.resource.data.reviewedBy is string)
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp
+          && (request.resource.data.showBranding == true || signedInUserCanRemoveBranding());
+      }
+
+      allow read: if ownerOrPublic();
+
+      allow create, update, delete: if false;
+
+      match /analyticsEvents/{eventId} {
+        allow read: if request.auth != null
+          && (
+            get(/databases/$(database)/documents/publicLaunchPages/$(publicSlug)).data.ownerId == request.auth.uid
+            || canViewProject(get(/databases/$(database)/documents/publicLaunchPages/$(publicSlug)).data.projectId)
+            || isSignedInAdmin()
+          );
+
+        allow create, update, delete: if false;
+      }
+
+      match /analyticsDaily/{dayKey} {
+        allow read: if request.auth != null
+          && (
+            get(/databases/$(database)/documents/publicLaunchPages/$(publicSlug)).data.ownerId == request.auth.uid
+            || canViewProject(get(/databases/$(database)/documents/publicLaunchPages/$(publicSlug)).data.projectId)
+            || isSignedInAdmin()
+          );
+
+        allow create, update, delete: if false;
+      }
+
+      match /posts/{postSlug} {
+        function ownerOrPublicPost() {
+          return (
+              get(/databases/$(database)/documents/publicLaunchPages/$(publicSlug)).data.isPublic == true
+              && get(/databases/$(database)/documents/publicLaunchPages/$(publicSlug)).data.disabledByAdmin != true
+            )
+            || (
+              request.auth != null
+              && (
+                get(/databases/$(database)/documents/publicLaunchPages/$(publicSlug)).data.ownerId == request.auth.uid
+                || canViewProject(get(/databases/$(database)/documents/publicLaunchPages/$(publicSlug)).data.projectId)
+                || isSignedInAdmin()
+              )
+            );
+        }
+
+        function validPublicPostWrite() {
+          return request.resource.data.keys().hasOnly([
+              "projectId",
+              "ownerId",
+              "postId",
+              "slug",
+              "title",
+              "summary",
+              "content",
+              "updateType",
+              "version",
+              "tags",
+              "coverImageUrl",
+              "featured",
+              "pinned",
+              "publishedAt",
+              "updatedAt",
+              "viewCount",
+              "shareCount"
+            ])
+            && request.resource.data.ownerId == request.auth.uid
+            && request.resource.data.slug == postSlug
+            && request.resource.data.projectId is string
+            && request.resource.data.projectId.size() <= 120
+            && request.resource.data.postId is string
+            && request.resource.data.postId.size() <= 120
+            && request.resource.data.title is string
+            && request.resource.data.title.size() <= 180
+            && request.resource.data.summary is string
+            && request.resource.data.summary.size() <= 400
+            && request.resource.data.content is string
+            && request.resource.data.content.size() <= 12000
+            && request.resource.data.updateType in [
+              "Launch",
+              "New Feature",
+              "Improvement",
+              "Bug Fix",
+              "Maintenance",
+              "Coming Soon",
+              "Milestone",
+              "Version Release",
+              "Pricing Update",
+              "Announcement"
+            ]
+            && request.resource.data.version is string
+            && request.resource.data.version.size() <= 80
+            && request.resource.data.tags is list
+            && request.resource.data.tags.size() <= 12
+            && request.resource.data.coverImageUrl is string
+            && request.resource.data.coverImageUrl.size() <= 1000
+            && request.resource.data.featured is bool
+            && request.resource.data.pinned is bool
+            && request.resource.data.publishedAt is timestamp
+            && request.resource.data.updatedAt is timestamp
+            && request.resource.data.viewCount is int
+            && request.resource.data.viewCount >= 0
+            && request.resource.data.viewCount <= 10000000
+            && request.resource.data.shareCount is int
+            && request.resource.data.shareCount >= 0
+            && request.resource.data.shareCount <= 10000000;
+        }
+
+        allow read: if ownerOrPublicPost();
+
+        allow create, update, delete: if false;
+
+        match /analyticsDaily/{dayKey} {
+          allow read: if request.auth != null
+            && (
+              get(/databases/$(database)/documents/publicLaunchPages/$(publicSlug)).data.ownerId == request.auth.uid
+              || canViewProject(get(/databases/$(database)/documents/publicLaunchPages/$(publicSlug)).data.projectId)
+              || isSignedInAdmin()
+            );
+
+          allow create, update, delete: if false;
+        }
+      }
+    }
+
+    match /workspaces/{workspaceId} {
+      allow read: if isWorkspaceMember(workspaceId) || isSignedInAdmin();
+      allow create, update, delete: if false;
+
+      match /members/{memberId} {
+        allow read: if isWorkspaceMember(workspaceId) || isSignedInAdmin();
+        allow create, update, delete: if false;
+      }
+    }
+
+    match /workspaceInvitations/{invitationId} {
+      allow read: if request.auth != null
+        && (
+          canManageWorkspace(resource.data.workspaceId)
+          || (
+            resource.data.status == "pending"
+            && resource.data.email is string
+            && request.auth.token.email is string
+            && resource.data.email == request.auth.token.email
+          )
+          || isSignedInAdmin()
+        );
+
+      allow create, update, delete: if false;
+    }
+
+    match /clientReviewLinks/{reviewId} {
+      allow read: if request.auth != null
+        && (
+          canViewProject(resource.data.projectId)
+          || isWorkspaceMember(resource.data.workspaceId)
+          || isSignedInAdmin()
+        );
+
+      allow create, update, delete: if false;
+    }
+
+    match /comments/{commentId} {
+      allow read: if request.auth != null
+        && (
+          canViewProject(resource.data.projectId)
+          || isWorkspaceMember(resource.data.workspaceId)
+          || isSignedInAdmin()
+        );
+
+      allow create, update, delete: if false;
+    }
+
+    match /approvals/{approvalId} {
+      allow read: if request.auth != null
+        && (
+          canViewProject(resource.data.projectId)
+          || isWorkspaceMember(resource.data.workspaceId)
+          || isSignedInAdmin()
+        );
+
+      allow create, update, delete: if false;
+    }
+
+    match /activityLogs/{activityId} {
+      allow read: if request.auth != null
+        && (
+          (
+            resource.data.projectId == ""
+            && isWorkspaceMember(resource.data.workspaceId)
+          )
+          || (
+            resource.data.projectId != ""
+            && canViewProject(resource.data.projectId)
+          )
+          || isSignedInAdmin()
+        );
+
+      allow create, update, delete: if false;
+    }
+
+    match /betaFeedback/{feedbackId} {
+      function validBetaFeedbackBase(data) {
+        return data.keys().hasOnly([
+            "id",
+            "userId",
+            "email",
+            "name",
+            "category",
+            "module",
+            "rating",
+            "message",
+            "pagePath",
+            "status",
+            "adminNotes",
+            "userAgentCategory",
+            "createdAt",
+            "updatedAt"
+          ])
+          && data.id == feedbackId
+          && data.userId is string
+          && data.userId.size() <= 120
+          && data.email is string
+          && data.email.size() >= 5
+          && data.email.size() <= 320
+          && data.name is string
+          && data.name.size() >= 1
+          && data.name.size() <= 160
+          && data.category in ["Bug", "Confusing UX", "Feature Request", "Design Feedback", "Pricing Feedback", "Other"]
+          && data.module in [
+            "Dashboard",
+            "Projects",
+            "Launch Radar",
+            "Launch Health",
+            "Audits",
+            "Reports",
+            "Brand Vault",
+            "Captions",
+            "Launch Studio",
+            "Dispatch",
+            "Templates",
+            "Billing",
+            "Admin",
+            "Team/Client",
+            "Public Pages",
+            "Other"
+          ]
+          && (data.rating == null || (data.rating is int && data.rating >= 1 && data.rating <= 5))
+          && data.message is string
+          && data.message.size() >= 3
+          && data.message.size() <= 4000
+          && data.pagePath is string
+          && data.pagePath.size() <= 500
+          && data.status in ["New", "Reviewed", "Planned", "Fixed", "Closed"]
+          && data.adminNotes is string
+          && data.adminNotes.size() <= 3000
+          && data.userAgentCategory is string
+          && data.userAgentCategory.size() <= 80
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      function validBetaFeedbackCreate() {
+        return request.auth != null
+          && validBetaFeedbackBase(request.resource.data)
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.status == "New"
+          && request.resource.data.adminNotes == "";
+      }
+
+      function validBetaFeedbackAdminUpdate() {
+        return isSignedInAdmin()
+          && validBetaFeedbackBase(request.resource.data)
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.email == resource.data.email
+          && request.resource.data.name == resource.data.name
+          && request.resource.data.category == resource.data.category
+          && request.resource.data.module == resource.data.module
+          && request.resource.data.rating == resource.data.rating
+          && request.resource.data.message == resource.data.message
+          && request.resource.data.pagePath == resource.data.pagePath
+          && request.resource.data.userAgentCategory == resource.data.userAgentCategory
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "adminNotes", "updatedAt"]);
+      }
+
+      allow create: if validBetaFeedbackCreate();
+      allow read: if isSignedInAdmin() || (request.auth != null && resource.data.userId == request.auth.uid);
+      allow update: if validBetaFeedbackAdminUpdate();
+      allow delete: if false;
+    }
+
+    match /supportMessages/{messageId} {
+      function validSupportMessageCreate() {
+        return request.resource.data.keys().hasOnly([
+            "id",
+            "name",
+            "email",
+            "userId",
+            "subject",
+            "category",
+            "message",
+            "status",
+            "priority",
+            "adminNotes",
+            "assignedTo",
+            "createdAt",
+            "updatedAt",
+            "resolvedAt"
+          ])
+          && request.resource.data.id == messageId
+          && request.resource.data.name is string
+          && request.resource.data.name.size() >= 1
+          && request.resource.data.name.size() <= 160
+          && request.resource.data.email is string
+          && request.resource.data.email.size() >= 5
+          && request.resource.data.email.size() <= 320
+          && request.resource.data.userId is string
+          && (
+            request.resource.data.userId == ""
+            || (request.auth != null && request.resource.data.userId == request.auth.uid)
+          )
+          && request.resource.data.subject is string
+          && request.resource.data.subject.size() <= 180
+          && request.resource.data.category is string
+          && request.resource.data.category.size() <= 80
+          && request.resource.data.message is string
+          && request.resource.data.message.size() >= 1
+          && request.resource.data.message.size() <= 4000
+          && request.resource.data.status == "Open"
+          && request.resource.data.priority == "Medium"
+          && request.resource.data.adminNotes == ""
+          && request.resource.data.assignedTo == ""
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp
+          && request.resource.data.resolvedAt == null;
+      }
+
+      allow create: if validSupportMessageCreate();
+      allow read: if isSignedInAdmin();
+      allow update, delete: if false;
+    }
+
+    match /adminLogs/{logId} {
+      allow read: if isSignedInAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /billingEvents/{eventId} {
+      allow read: if isSignedInAdmin();
+      allow create, update, delete: if false;
+    }
+  }
+}

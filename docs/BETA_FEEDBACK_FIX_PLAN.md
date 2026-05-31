@@ -1,0 +1,19 @@
+# LaunchForge Beta Feedback Fix Plan
+
+This plan was created before Phase 19 code fixes. Live Firestore beta feedback and support data were not available from the local workspace, so the intake uses admin UI surfaces, existing QA docs, `docs/MODULE_COMPLETION_MATRIX.md`, and targeted code inspection. If live `betaFeedback` or `supportMessages` are available in production, merge those records into this table before widening beta.
+
+| Issue | Source | Affected module | Severity | Fix plan | Status |
+| --- | --- | --- | --- | --- | --- |
+| Project overview has the right modules, but the beta path is not explicit enough for first-time users. | Code inspection, Phase 19 prompt | Onboarding, project overview | High | Add a clear workflow card set covering project, Radar, Brand Vault, captions/designs, Dispatch, Audit, Health, Analytics, and Reports with status, purpose, next action, and CTA. | Fixed |
+| Launch Health overview card uses a dark dashboard block inside the light theme. | Code inspection, user theme feedback | Launch Health, project overview | High | Convert the overview health hero to a light ivory/champagne treatment with readable text and no dark app-theme block. | Fixed |
+| Template Library exposes fewer filters than the registry supports. | `docs/MODULE_COMPLETION_MATRIX.md` | Templates | High | Add visible filters for tone, platform, format, visual style, featured/new state, and tags so users understand why a template appears. | Verified; filters already present, explanatory copy improved |
+| Template-to-caption flow can feel unclear after routing into Caption Studio. | User feedback, code inspection | Templates, Captions | High | Improve guidance around template selection, generation, save/copy actions, and where the caption can be used next. | Fixed |
+| Brand Vault preview and asset editor need clearer external image and contrast guidance. | `docs/MODULE_COMPLETION_MATRIX.md` | Brand Vault | Medium | Add non-blocking contrast/external URL notes without blocking saves. | Verified; existing warning/guidance present |
+| Audit page should keep limitations and retry/error guidance visible for beta users. | Phase 19 prompt, code inspection | Auto Audit | Medium | Strengthen can/cannot-verify and retry copy near the audit run panel/history. | Fixed |
+| Analytics empty states need to explain when tracking starts. | Phase 19 prompt | Analytics | Medium | Clarify that data appears after public page views, CTA clicks, shares, and copy-link events. | Fixed |
+| Dashboard home has placeholder-feeling activity copy. | Code inspection | Dashboard, onboarding | Medium | Replace placeholder activity timeline copy with beta setup/feedback/help guidance backed by real module links. | Fixed |
+| Settings page contains "Configure later" placeholder cards. | Code inspection | Settings, billing, support | Medium | Replace placeholder labels with useful beta-safe navigation and support/billing guidance. | Fixed |
+| Billing upgrade prompts should reassure users that saved work is not deleted on expiry/downgrade. | Phase 19 prompt | Billing | Medium | Add clear downgrade/expiry copy to shared upgrade prompts. | Fixed |
+| Admin overview should keep feedback, support, failed payments, audit config, and public-page risk visible. | Phase 19 prompt | Admin | Medium | Verify current cards and improve copy where data is missing or ambiguous. | Verified; overview already shows failed payments, audit runs, support, beta feedback, and flagged pages |
+| Beta test script does not include the full 18-step Phase 19 scenario. | `docs/BETA_USER_TEST_SCRIPT.md` | QA docs | Low | Expand the script to the required end-to-end manual beta flow. | Fixed |
+| Mobile QA targets are documented but not summarized in the beta test script. | Phase 19 prompt | QA docs, mobile | Low | Add mobile checkpoints for 360px, 390px, and 768px across core pages. | Fixed |

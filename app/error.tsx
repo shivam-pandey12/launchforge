@@ -1,0 +1,47 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect } from "react";
+import { AlertTriangle, RotateCcw } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
+
+export default function Error({
+  error,
+  reset
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
+  useEffect(() => {
+    console.error("LaunchForge route error", {
+      message: error.message,
+      digest: error.digest
+    });
+  }, [error]);
+
+  return (
+    <main className="min-h-screen bg-[var(--background)] px-5 py-10 text-[var(--foreground)]">
+      <section className="mx-auto flex min-h-[70vh] max-w-3xl items-center justify-center">
+        <div className="w-full rounded-[2rem] border border-[var(--border)] bg-[rgba(255,248,236,0.86)] p-6 shadow-[0_24px_70px_rgba(42,33,22,0.10)] sm:p-10">
+          <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[rgba(185,155,85,0.26)] bg-[rgba(236,215,163,0.24)] text-[var(--gold-deep)]">
+            <AlertTriangle className="h-6 w-6" aria-hidden="true" />
+          </span>
+          <p className="mt-6 text-xs font-semibold uppercase tracking-[0.18em] text-[var(--gold-deep)]">Something paused</p>
+          <h1 className="mt-2 font-display text-4xl font-semibold">LaunchForge could not load this view.</h1>
+          <p className="mt-4 max-w-2xl text-sm leading-7 text-[var(--muted)]">
+            The app caught the error safely. Try reloading this view, or return to the dashboard while the server log keeps the technical details private.
+          </p>
+          <div className="mt-7 flex flex-wrap gap-3">
+            <Button onClick={reset}>
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              Try again
+            </Button>
+            <Link href="/dashboard" className={buttonVariants({ variant: "secondary" })}>
+              Back to dashboard
+            </Link>
+          </div>
+        </div>
+      </section>
+    </main>
+  );
+}

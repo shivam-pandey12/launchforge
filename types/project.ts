@@ -1,0 +1,48 @@
+import type { Timestamp } from "firebase/firestore";
+import type { AuditLevel, AuditStatus } from "@/lib/audits/types";
+import type { projectStatuses, projectTypes } from "@/lib/constants";
+
+export type ProjectType = (typeof projectTypes)[number];
+export type ProjectStatus = (typeof projectStatuses)[number];
+
+export type LaunchProject = {
+  id: string;
+  ownerId: string;
+  workspaceId: string;
+  projectAccessMode: "workspace" | "owner_only";
+  collaborators: string[];
+  lastCollaborationAt: Timestamp | null;
+  requiresApprovalBeforePublish: boolean;
+  projectName: string;
+  projectType: ProjectType;
+  tagline: string;
+  description: string;
+  websiteUrl: string;
+  launchDate: string;
+  audience: string;
+  status: ProjectStatus;
+  logoUrl: string;
+  brandColors: string[];
+  socialLinks: string[];
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+  archivedAt: Timestamp | null;
+  isArchived: boolean;
+  publicSlug: string;
+  launchReadinessScore: number;
+  checklistCompletedCount: number;
+  checklistTotalCount: number;
+  checklistRequiredTotal: number;
+  checklistRequiredCompleted: number;
+  checklistCriticalMissingCount: number;
+  checklistLastUpdatedAt: Timestamp | null;
+  latestAuditId: string;
+  latestAuditScore: number;
+  latestAuditLevel: AuditLevel;
+  latestAuditAt: Timestamp | null;
+  latestAuditStatus: AuditStatus | "";
+  latestAuditCriticalIssues: number;
+  latestAuditUrl: string;
+  demoProject: boolean;
+  createdFromDemo: boolean;
+};
